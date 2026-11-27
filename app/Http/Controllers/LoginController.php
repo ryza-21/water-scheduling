@@ -1,14 +1,19 @@
 <?php
 
 namespace App\Http\Controllers;
-
+use App\Services\AuthService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-use App\Models\User;
 
 class LoginController extends Controller
 {
+    protected AuthService $authService;
+
+    public function __construct(AuthService $authService)
+    {
+        $this->authService = $authService;
+    }
+
     public function showLoginForm()
     {
         return view('login');
@@ -16,44 +21,31 @@ class LoginController extends Controller
 
     public function login(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'role' => 'required|in:admin,community_user',
             'username' => 'required|string',
             'password' => 'required|string',
         ]);
 
-        $user = User::where('email', $request->username)
-            ->orWhere('name', $request->username)
-            ->first();
+        $result = $this->authService->authenticate(
+            $validated['username'],
+            $validated['password'],
+            $validated['role']
+        );
 
-        if (!$user) {
+        if (!$result['success']) {
             return back()
                 ->withErrors([
-                    'username' => 'Account not found. Check your username or email.',
+                    $result['field'] => $result['message'],
                 ])
                 ->withInput($request->only('username', 'role'));
         }
 
-        if (!Hash::check($request->password, $user->password)) {
-            return back()
-                ->withErrors([
-                    'password' => 'Incorrect password.',
-                ])
-                ->withInput($request->only('username', 'role'));
-        }
+        Auth::login($result['user']);
 
-        if ($user->role !== $request->role) {
-            return back()
-                ->withErrors([
-                    'role' => 'The selected account type does not match your account.',
-                ])
-                ->withInput($request->only('username', 'role'));
-        }
-
-        Auth::login($user);
         $request->session()->regenerate();
 
-        if ($user->role === 'admin') {
+        if ($result['user']->role === 'admin') {
             return redirect()->route('admin.dashboard');
         }
 

@@ -40,8 +40,8 @@ class AccessRequest extends Model
     /**
      * Associated schedule.
      */
-    public function schedule(): HasOne
-    {
-        return $this->hasOne(Schedule::class);
-    }
+  public function schedule(): HasOne
+{
+    return $this->hasOne(Schedule::class, 'access_request_id');
+}
 }

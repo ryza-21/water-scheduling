@@ -153,9 +153,6 @@ Route::middleware('auth')->group(function () {
             Route::get('/water-sources', [CommunityUserController::class, 'waterSources'])
                 ->name('water-sources');
 
-            Route::get('/check-availability', [CommunityUserController::class, 'checkAvailability'])
-                ->name('check-availability');
-
             Route::get('/request-access', [CommunityUserController::class, 'createRequest'])
                 ->name('request-access');
 

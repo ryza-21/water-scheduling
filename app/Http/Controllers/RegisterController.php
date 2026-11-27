@@ -1,13 +1,18 @@
 <?php
 
 namespace App\Http\Controllers;
-
-use App\Models\User;
+use App\Services\RegistrationService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 
 class RegisterController extends Controller
 {
+    protected RegistrationService $registrationService;
+
+    public function __construct(RegistrationService $registrationService)
+    {
+        $this->registrationService = $registrationService;
+    }
+
     public function showRegistrationForm()
     {
         return view('register');
@@ -21,12 +26,7 @@ class RegisterController extends Controller
             'password' => 'required|string|min:6|confirmed',
         ]);
 
-        User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
-            'role' => 'community_user',
-        ]);
+        $this->registrationService->register($validated);
 
         return redirect()->route('login')
             ->with('success', 'Registration successful! You can now log in.');

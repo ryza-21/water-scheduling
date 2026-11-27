@@ -3,50 +3,52 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-use App\Models\AccessRecord;
-use App\Models\WaterSource;
-use App\Models\AccessRequest;
-use App\Models\Schedule;
-use App\Models\ManagedUser;
 use Illuminate\Validation\Rule;
-use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
+
+use App\Models\WaterSource;
+use App\Models\ManagedUser;
+use App\Models\AccessRequest;
+
+use App\Services\DashboardService;
+use App\Services\WaterSourceService;
+use App\Services\AccessRequestService;
+use App\Services\ScheduleService;
+use App\Services\ManagedUserService;
+use App\Services\ReportService;
 
 class AdminController extends Controller
 {
-    public function dashboard()
+    /*
+    |--------------------------------------------------------------------------
+    | DASHBOARD
+    |--------------------------------------------------------------------------
+    */
+
+    public function dashboard(DashboardService $dashboardService)
     {
-        $pendingApprovalsCount = AccessRequest::where('status', 'Pending')->count();
+        $data = $dashboardService->getDashboardData();
 
-        $activeSourcesCount = WaterSource::where('status', 'Active')->count();
-
-        $accessRecordsCount = AccessRecord::count();
-
-        $activityLogs = AccessRequest::latest()->take(4)->get();
-
-        $pendingRequests = AccessRequest::where('status', 'Pending')
-            ->latest()
-            ->take(2)
-            ->get();
-
-        return view('admin.dashboard', compact(
-            'pendingApprovalsCount',
-            'activeSourcesCount',
-            'accessRecordsCount',
-            'activityLogs',
-            'pendingRequests'
-        ));
+        return view('admin.dashboard', $data);
     }
 
-    public function waterSources()
+
+    /*
+    |--------------------------------------------------------------------------
+    | WATER SOURCES
+    |--------------------------------------------------------------------------
+    */
+
+    public function waterSources(WaterSourceService $waterSourceService)
     {
-        $waterSources = WaterSource::latest()->get();
+        $waterSources = $waterSourceService->getAll();
 
         return view('admin.water-sources', compact('waterSources'));
     }
 
-    public function storeWaterSource(Request $request)
-    {
+    public function storeWaterSource(
+        Request $request,
+        WaterSourceService $waterSourceService
+    ) {
         $validated = $request->validate([
             'source_name' => 'required|string|max:255',
             'location' => 'required|string|max:255',
@@ -54,25 +56,7 @@ class AdminController extends Controller
             'status' => 'required|in:Active,Maintenance',
         ]);
 
-        $lastSource = WaterSource::withTrashed()
-            ->where('source_id', 'like', '#SRC-%')
-            ->orderByRaw(
-                'CAST(SUBSTRING(source_id, 6) AS UNSIGNED) DESC'
-            )
-            ->first();
-
-        $nextNumber = $lastSource
-            ? ((int) substr($lastSource->source_id, 5)) + 1
-            : 1;
-
-        $validated['source_id'] = '#SRC-' . str_pad(
-            (string) $nextNumber,
-            3,
-            '0',
-            STR_PAD_LEFT
-        );
-
-        WaterSource::create($validated);
+        $waterSourceService->create($validated);
 
         return redirect()
             ->route('admin.water-sources')
@@ -81,7 +65,8 @@ class AdminController extends Controller
 
     public function updateWaterSource(
         Request $request,
-        WaterSource $waterSource
+        WaterSource $waterSource,
+        WaterSourceService $waterSourceService
     ) {
         $validated = $request->validate([
             'source_name' => 'required|string|max:255',
@@ -90,107 +75,127 @@ class AdminController extends Controller
             'status' => 'required|in:Active,Maintenance',
         ]);
 
-        $waterSource->update($validated);
+        $waterSourceService->update($waterSource, $validated);
 
         return redirect()
             ->route('admin.water-sources')
             ->with('success', 'Water source updated successfully.');
     }
 
-    public function deleteWaterSource(WaterSource $waterSource)
-    {
-        $waterSource->delete();
+    public function deleteWaterSource(
+        WaterSource $waterSource,
+        WaterSourceService $waterSourceService
+    ) {
+        $waterSourceService->delete($waterSource);
 
         return redirect()
             ->route('admin.water-sources')
-            ->with(
-                'success',
-                'Water source moved to trash (soft deleted) successfully.'
-            );
+            ->with('success', 'Water source deleted successfully.');
     }
 
-    public function restoreWaterSource(int $id)
-    {
-        $waterSource = WaterSource::withTrashed()->findOrFail($id);
-
-        $waterSource->restore();
+    public function restoreWaterSource(
+        int $id,
+        WaterSourceService $waterSourceService
+    ) {
+        $waterSourceService->restore($id);
 
         return redirect()
             ->route('admin.water-sources')
             ->with('success', 'Water source restored successfully.');
     }
 
-    public function accessRequests()
-    {
-        $requests = AccessRequest::latest()->get();
+
+    /*
+    |--------------------------------------------------------------------------
+    | ACCESS REQUESTS
+    |--------------------------------------------------------------------------
+    */
+
+    public function accessRequests(
+        AccessRequestService $accessRequestService
+    ) {
+        $requests = $accessRequestService->getAll();
 
         return view('admin.access-requests', compact('requests'));
     }
 
-    public function accessRecords(Request $request)
-    {
-        $query = AccessRequest::query()->with('schedule');
-
-        if ($request->filled('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
-        }
-
-        if ($request->filled('source') && $request->source !== 'all') {
-            $query->where('requested_source', $request->source);
-        }
-
-        $records = $query->latest('submitted_at')->get();
-
-        return view('admin.access-records', compact('records'));
-    }
-
     public function updateAccessRequestStatus(
         Request $request,
-        AccessRequest $accessRequest
+        AccessRequest $accessRequest,
+        AccessRequestService $accessRequestService
     ) {
         $validated = $request->validate([
             'status' => 'required|in:Approved,Declined',
         ]);
 
-        if ($accessRequest->status !== 'Pending') {
+        $updated = $accessRequestService->updateStatus(
+            $accessRequest,
+            $validated['status']
+        );
+
+        if (!$updated) {
             return redirect()
                 ->route('admin.access-requests')
-                ->with(
-                    'success',
-                    'This request has already been processed.'
-                );
+                ->with('error', 'This request has already been processed.');
         }
-
-        $accessRequest->update([
-            'status' => $validated['status'],
-        ]);
 
         return redirect()
             ->route('admin.access-requests')
-            ->with(
-                'success',
-                'Access request status updated successfully.'
-            );
+            ->with('success', 'Access request status updated successfully.');
     }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | ACCESS RECORDS
+    |--------------------------------------------------------------------------
+    */
+
+    public function accessRecords(
+        Request $request,
+        AccessRequestService $accessRequestService
+    ) {
+        $filters = $request->only([
+            'status',
+            'source',
+        ]);
+
+        $records = $accessRequestService->getAccessRecords($filters);
+
+        return view('admin.access-records', compact('records'));
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | REQUEST APPROVALS
+    |--------------------------------------------------------------------------
+    */
 
     public function requestApprovals()
     {
         return view('admin.request-approvals');
     }
 
-    public function scheduleManagement()
-    {
-        $requests = AccessRequest::with('schedule')
-            ->where('status', 'Approved')
-            ->latest()
-            ->get();
+
+    /*
+    |--------------------------------------------------------------------------
+    | SCHEDULE MANAGEMENT
+    |--------------------------------------------------------------------------
+    */
+
+    public function scheduleManagement(
+        ScheduleService $scheduleService
+    ) {
+        $requests = $scheduleService->getApprovedRequests();
 
         return view('admin.schedule-management', compact('requests'));
     }
 
     public function saveSchedule(
         Request $request,
-        AccessRequest $accessRequest
+        AccessRequest $accessRequest,
+        ScheduleService $scheduleService
     ) {
         abort_unless(
             $accessRequest->status === 'Approved',
@@ -204,36 +209,23 @@ class AdminController extends Controller
                 'date',
                 'after_or_equal:today',
             ],
-            'start_time' => ['required', 'date_format:H:i'],
-            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+            'start_time' => [
+                'required',
+                'date_format:H:i',
+            ],
+            'end_time' => [
+                'required',
+                'date_format:H:i',
+                'after:start_time',
+            ],
         ]);
 
-        $formattedStartTime = Carbon::createFromFormat('H:i', $validated['start_time'])->format('h:i A');
-        $formattedEndTime = Carbon::createFromFormat('H:i', $validated['end_time'])->format('h:i A');
-        $timeSlot = $formattedStartTime . ' - ' . $formattedEndTime;
+        $saved = $scheduleService->saveSchedule(
+            $accessRequest,
+            $validated
+        );
 
-        $existingScheduleId = Schedule::where(
-            'access_request_id',
-            $accessRequest->id
-        )->value('id');
-
-        $slotTaken = Schedule::where(
-            'schedule_date',
-            $validated['schedule_date']
-        )
-            ->where('time_slot', $timeSlot)
-            ->where('status', 'Scheduled')
-            ->when(
-                $existingScheduleId,
-                fn ($query) => $query->where(
-                    'id',
-                    '!=',
-                    $existingScheduleId
-                )
-            )
-            ->exists();
-
-        if ($slotTaken) {
+        if (!$saved) {
             return back()
                 ->withInput()
                 ->withErrors([
@@ -241,51 +233,41 @@ class AdminController extends Controller
                 ]);
         }
 
-        DB::transaction(function () use ($accessRequest, $validated, $timeSlot) {
-            Schedule::updateOrCreate(
-                ['access_request_id' => $accessRequest->id],
-                [
-                    'schedule_date' => $validated['schedule_date'],
-                    'time_slot' => $timeSlot,
-                    'status' => 'Scheduled',
-                ]
-            );
-        });
-
         return redirect()
             ->route('admin.schedule-management')
             ->with('success', 'Schedule saved successfully.');
     }
 
-    public function deleteSchedule(AccessRequest $accessRequest)
-    {
-        $accessRequest->schedule()->delete();
+    public function deleteSchedule(
+        AccessRequest $accessRequest,
+        ScheduleService $scheduleService
+    ) {
+        $scheduleService->deleteSchedule($accessRequest);
 
         return redirect()
             ->route('admin.schedule-management')
             ->with('success', 'Schedule removed successfully.');
     }
 
-    public function userManagement()
-    {
-        $users = ManagedUser::latest()->get();
 
-        $totalUsers = $users->count();
+    /*
+    |--------------------------------------------------------------------------
+    | USER MANAGEMENT
+    |--------------------------------------------------------------------------
+    */
 
-        $activeUsers = $users->where('status', 'Active')->count();
+    public function userManagement(
+        ManagedUserService $managedUserService
+    ) {
+        $data = $managedUserService->getUserStatistics();
 
-        $inactiveUsers = $users->where('status', 'Inactive')->count();
-
-        return view('admin.user-management', compact(
-            'users',
-            'totalUsers',
-            'activeUsers',
-            'inactiveUsers'
-        ));
+        return view('admin.user-management', $data);
     }
 
-    public function storeManagedUser(Request $request)
-    {
+    public function storeManagedUser(
+        Request $request,
+        ManagedUserService $managedUserService
+    ) {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255|unique:managed_users,email',
@@ -293,7 +275,7 @@ class AdminController extends Controller
             'status' => 'required|in:Active,Inactive',
         ]);
 
-        ManagedUser::create($validated);
+        $managedUserService->create($validated);
 
         return redirect()
             ->route('admin.user-management')
@@ -302,7 +284,8 @@ class AdminController extends Controller
 
     public function updateManagedUser(
         Request $request,
-        ManagedUser $managedUser
+        ManagedUser $managedUser,
+        ManagedUserService $managedUserService
     ) {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -317,206 +300,72 @@ class AdminController extends Controller
             'status' => 'required|in:Active,Inactive',
         ]);
 
-        $managedUser->update($validated);
+        $managedUserService->update($managedUser, $validated);
 
         return redirect()
             ->route('admin.user-management')
             ->with('success', 'User account updated successfully.');
     }
 
-    public function reports(Request $request)
-    {
-        $month = $request->input('month', now()->format('Y-m'));
 
-        if (
-            !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)
-        ) {
-            $month = now()->format('Y-m');
-        }
+    /*
+    |--------------------------------------------------------------------------
+    | REPORTS
+    |--------------------------------------------------------------------------
+    */
 
-        $parsedMonth = Carbon::createFromFormat('!Y-m', $month);
-
-        $startDate = $parsedMonth->copy()->startOfMonth();
-
-        $endDate = $parsedMonth->copy()->endOfMonth();
-
-        $baseQuery = AccessRequest::query()
-            ->whereBetween('submitted_at', [$startDate, $endDate]);
-
-        if ($request->filled('search')) {
-            $search = $request->search;
-
-            $baseQuery->where(function ($query) use ($search) {
-                $query->where('request_code', 'like', "%{$search}%")
-                    ->orWhere('user_name', 'like', "%{$search}%")
-                    ->orWhere(
-                        'requested_source',
-                        'like',
-                        "%{$search}%"
-                    );
-            });
-        }
-
-        $totalRequests = (clone $baseQuery)->count();
-
-        $approvedCount = (clone $baseQuery)
-            ->where('status', 'Approved')
-            ->count();
-
-        $pendingCount = (clone $baseQuery)
-            ->where('status', 'Pending')
-            ->count();
-
-        $rejectedCount = (clone $baseQuery)
-            ->whereIn('status', ['Rejected', 'Declined'])
-            ->count();
-
-        $sourceSummary = (clone $baseQuery)
-            ->get()
-            ->groupBy('requested_source')
-            ->map(function ($items, $source) {
-                return [
-                    'source' => $source ?: 'Unknown Source',
-                    'total' => $items->count(),
-                    'approved' => $items
-                        ->where('status', 'Approved')
-                        ->count(),
-                    'pending' => $items
-                        ->where('status', 'Pending')
-                        ->count(),
-                    'rejected' => $items
-                        ->whereIn('status', ['Rejected', 'Declined'])
-                        ->count(),
-                ];
-            })
-            ->values();
-
-        $query = clone $baseQuery;
-
-        $query->with('schedule');
-
-        if ($request->filled('status') && $request->status !== 'all') {
-            if ($request->status === 'Rejected') {
-                $query->whereIn('status', ['Rejected', 'Declined']);
-            } else {
-                $query->where('status', $request->status);
-            }
-        }
-
-        if ($request->filled('source') && $request->source !== 'all') {
-            $query->where('requested_source', $request->source);
-        }
-
-        $requests = $query->orderByDesc('submitted_at')->get();
-
-        $monthName = $parsedMonth->format('F Y');
-
-        return view('admin.reports', compact(
-            'requests',
-            'totalRequests',
-            'approvedCount',
-            'pendingCount',
-            'rejectedCount',
-            'sourceSummary',
+    public function reports(
+        Request $request,
+        ReportService $reportService
+    ) {
+        $filters = $request->only([
             'month',
-            'monthName'
-        ));
+            'search',
+            'status',
+            'source',
+        ]);
+
+        $data = $reportService->getReportsData($filters);
+
+        return view('admin.reports', $data);
     }
 
-    public function exportReportsPdf(Request $request)
-    {
-        $query = AccessRequest::query()->with('schedule');
+    public function exportReportsPdf(
+        Request $request,
+        ReportService $reportService
+    ) {
+        $filters = $request->only([
+            'month',
+            'search',
+            'status',
+            'source',
+        ]);
 
-        if ($request->filled('search')) {
-            $search = $request->search;
-
-            $query->where(function ($query) use ($search) {
-                $query->where('request_code', 'like', "%{$search}%")
-                    ->orWhere('user_name', 'like', "%{$search}%")
-                    ->orWhere(
-                        'requested_source',
-                        'like',
-                        "%{$search}%"
-                    );
-            });
-        }
-
-        if ($request->filled('status') && $request->status !== 'all') {
-            if ($request->status === 'Rejected') {
-                $query->whereIn('status', ['Rejected', 'Declined']);
-            } else {
-                $query->where('status', $request->status);
-            }
-        }
-
-        if ($request->filled('source') && $request->source !== 'all') {
-            $query->where('requested_source', $request->source);
-        }
-
-        if ($request->filled('month')) {
-            $query->whereMonth(
-                'submitted_at',
-                Carbon::parse($request->month)->month
-            )->whereYear(
-                'submitted_at',
-                Carbon::parse($request->month)->year
-            );
-        }
-
-        $reports = $query->orderByDesc('submitted_at')->get();
+        $reports = $reportService->getPdfReports($filters);
 
         $pdf = app('dompdf.wrapper');
 
         $pdf->loadView('admin.reports-pdf', compact('reports'));
 
         return $pdf->download(
-            'water-access-reports-' . date('Y-m-d') . '.pdf'
+            'water-access-reports-' . now()->format('Y-m-d') . '.pdf'
         );
     }
 
-    public function exportReportsExcel(Request $request)
-    {
-        $query = AccessRequest::query();
+    public function exportReportsExcel(
+        Request $request,
+        ReportService $reportService
+    ) {
+        $filters = $request->only([
+            'month',
+            'search',
+            'status',
+            'source',
+        ]);
 
-        if ($request->filled('search')) {
-            $search = $request->search;
+        $reports = $reportService->getCsvReports($filters);
 
-            $query->where(function ($query) use ($search) {
-                $query->where('request_code', 'like', "%{$search}%")
-                    ->orWhere('user_name', 'like', "%{$search}%")
-                    ->orWhere(
-                        'requested_source',
-                        'like',
-                        "%{$search}%"
-                    );
-            });
-        }
-
-        if ($request->filled('status') && $request->status !== 'all') {
-            if ($request->status === 'Rejected') {
-                $query->whereIn('status', ['Rejected', 'Declined']);
-            } else {
-                $query->where('status', $request->status);
-            }
-        }
-
-        if ($request->filled('source') && $request->source !== 'all') {
-            $query->where('requested_source', $request->source);
-        }
-
-        if ($request->filled('month')) {
-            $query->whereMonth(
-                'submitted_at',
-                Carbon::parse($request->month)->month
-            )->whereYear(
-                'submitted_at',
-                Carbon::parse($request->month)->year
-            );
-        }
-
-        $reports = $query->get();
-
-        $filename = 'water-access-reports-' . date('Y-m-d') . '.csv';
+        $filename = 'water-access-reports-' . now()->format('Y-m-d') . '.csv';
 
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
@@ -528,6 +377,9 @@ class AdminController extends Controller
 
         $callback = function () use ($reports) {
             $file = fopen('php://output', 'w');
+
+            // UTF-8 BOM for Excel compatibility
+            fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
             fputcsv($file, [
                 'Request Code',

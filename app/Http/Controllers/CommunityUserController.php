@@ -1,16 +1,19 @@
 <?php
 
-namespace App\Http\Controllers;
-
+namespace App\Http\Controllers; 
+use App\Services\CommunityUserService;
 use Illuminate\Http\Request;
-use App\Models\AccessRequest;
-use App\Models\WaterSource;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class CommunityUserController extends Controller
 {
+    protected CommunityUserService $communityUserService;
+
+    public function __construct(CommunityUserService $communityUserService)
+    {
+        $this->communityUserService = $communityUserService;
+    }
+
     /**
      * Community User Dashboard
      */
@@ -18,40 +21,11 @@ class CommunityUserController extends Controller
     {
         $user = Auth::user();
 
-        $pendingRequests = AccessRequest::where('user_id', $user->id)
-            ->where('status', 'Pending')
-            ->latest()
-            ->take(5)
-            ->get()
-            ->map(function ($req) {
-                return [
-                    'id' => $req->request_code,
-                    'source' => $req->requested_source,
-                    'date' => $req->preferred_date
-                        ? $req->preferred_date->format('Y-m-d')
-                        : '-',
-                    'status' => $req->status,
-                ];
-            })->toArray();
-
-        $upcomingSchedules = AccessRequest::where('user_id', $user->id)
-            ->where('status', 'Approved')
-            ->latest()
-            ->take(5)
-            ->get()
-            ->map(function ($sch) {
-                return [
-                    'source' => $sch->requested_source,
-                    'schedule' => $sch->preferred_date
-                        ? $sch->preferred_date->format('F d, Y') . ' (Approved Slot)'
-                        : 'Scheduled',
-                    'status' => 'Scheduled',
-                ];
-            })->toArray();
+        $data = $this->communityUserService->getDashboardData($user->id);
 
         return view('user.dashboard', [
-            'pendingRequests' => $pendingRequests,
-            'upcomingSchedules' => $upcomingSchedules,
+            'pendingRequests' => $data['pendingRequests'],
+            'upcomingSchedules' => $data['upcomingSchedules'],
             'userName' => $user->name,
         ]);
     }
@@ -61,10 +35,8 @@ class CommunityUserController extends Controller
      */
     public function createRequest()
     {
-        $waterSources = WaterSource::query()
-            ->select(['id', 'name'])
-            ->orderBy('name')
-            ->get();
+        $waterSources = $this->communityUserService
+            ->getRequestFormWaterSources();
 
         return view('user.request-access', compact('waterSources'));
     }
@@ -74,10 +46,8 @@ class CommunityUserController extends Controller
      */
     public function waterSources()
     {
-        $waterSources = WaterSource::query()
-            ->select(['id', 'name'])
-            ->orderBy('name')
-            ->get();
+        $waterSources = $this->communityUserService
+            ->getAllWaterSources();
 
         return view('user.water-sources', compact('waterSources'));
     }
@@ -93,62 +63,37 @@ class CommunityUserController extends Controller
                 'integer',
                 'exists:water_sources,id',
             ],
-
             'preferred_date' => [
                 'required',
                 'date',
                 'after_or_equal:today',
             ],
-
             'purpose' => [
                 'required',
                 'string',
                 'max:2000',
             ],
-
             'estimated_volume' => [
                 'nullable',
-                'numeric',
-                'min:0.01',
-                'max:1000000',
+                'string',
+                'max:191',
             ],
         ]);
 
         $user = Auth::user();
 
-        DB::transaction(function () use ($validated, $user) {
-
-            $waterSource = WaterSource::findOrFail(
-                $validated['water_source_id']
+        $newRequest = $this->communityUserService
+            ->submitWaterAccessRequest(
+                $user->id,
+                $user->name,
+                $user->email,
+                $validated
             );
-
-            AccessRequest::create([
-                'request_code' => 'REQ-' . strtoupper(
-                    (string) Str::uuid()
-                ),
-
-                'user_id' => $user->id,
-                'user_name' => $user->name,
-                'user_email' => $user->email,
-
-                'water_source_id' => $waterSource->id,
-                'requested_source' => $waterSource->name,
-
-                'preferred_date' => $validated['preferred_date'],
-                'purpose' => $validated['purpose'],
-
-                'estimated_volume' => $validated['estimated_volume'] ?? null,
-
-                // Never accept status from the user.
-                'status' => 'Pending',
-
-                'submitted_at' => now(),
-            ]);
-        });
 
         return redirect()
             ->route('user.request-access')
-            ->with('success', 'Your water access request has been submitted successfully.');
+            ->with('success', 'Your water access request has been submitted successfully.')
+            ->with('request_code', $newRequest->request_code);
     }
 
     /**
@@ -156,9 +101,8 @@ class CommunityUserController extends Controller
      */
     public function myRequests()
     {
-        $requests = AccessRequest::where('user_id', Auth::id())
-            ->latest()
-            ->paginate(10);
+        $requests = $this->communityUserService
+            ->getMyRequests(Auth::id());
 
         return view('user.my-requests', compact('requests'));
     }
@@ -168,10 +112,8 @@ class CommunityUserController extends Controller
      */
     public function mySchedule()
     {
-        $requests = AccessRequest::where('user_id', Auth::id())
-            ->where('status', 'Approved')
-            ->latest()
-            ->paginate(10);
+        $requests = $this->communityUserService
+            ->getMySchedule(Auth::id());
 
         return view('user.my-schedule', compact('requests'));
     }
@@ -181,16 +123,8 @@ class CommunityUserController extends Controller
      */
     public function accessHistory()
     {
-        $requests = AccessRequest::where('user_id', Auth::id())
-            ->whereIn('status', [
-                'Completed',
-                'Rejected',
-                'Declined',
-                'Cancelled',
-                'Approved',
-            ])
-            ->latest()
-            ->paginate(10);
+        $requests = $this->communityUserService
+            ->getAccessHistory(Auth::id());
 
         return view('user.access-history', compact('requests'));
     }
