@@ -22,9 +22,9 @@ class LoginController extends Controller
     public function login(Request $request)
     {
         $validated = $request->validate([
-            'role' => 'required|in:admin,community_user',
-            'username' => 'required|string',
-            'password' => 'required|string',
+            'role' => ['required', 'in:admin,community_user'],
+            'username' => ['required', 'string', 'max:255'],
+            'password' => ['required', 'string'],
         ]);
 
         $result = $this->authService->authenticate(
@@ -49,7 +49,20 @@ class LoginController extends Controller
             return redirect()->route('admin.dashboard');
         }
 
-        return redirect()->route('user.dashboard');
+        if ($result['user']->role === 'community_user') {
+            return redirect()->route('user.dashboard');
+        }
+
+        Auth::logout();
+
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()
+            ->route('login')
+            ->withErrors([
+                'role' => 'Your account does not have a valid role.',
+            ]);
     }
 
     public function logout(Request $request)
@@ -59,6 +72,8 @@ class LoginController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect('/login');
+        return redirect()
+            ->route('login')
+            ->with('success', 'You have been logged out successfully.');
     }
 }

@@ -257,10 +257,9 @@
 
                             @foreach($waterSources as $source)
                                 <option value="{{ $source->id }}"
-                                    {{ old('water_source_id') == $source->id ? 'selected' : '' }}>
-                                    {{ $source->source_name }}
-                                    ({{ $source->location }})
-                                </option>
+    {{ (string) old('water_source_id', $selectedSourceId ?? '') === (string) $source->id ? 'selected' : '' }}>
+    {{ $source->name }}
+</option>
                             @endforeach
 
                         </select>

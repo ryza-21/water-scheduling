@@ -1,5 +1,4 @@
 <?php
-
 namespace App\Http\Controllers; 
 use App\Services\CommunityUserService;
 use Illuminate\Http\Request;
@@ -30,20 +29,21 @@ class CommunityUserController extends Controller
         ]);
     }
 
-    /**
-     * Create Access Request Form
-     */
-    public function createRequest()
+    // REQUEST WATER ACCESS PAGE
+    public function createRequest(Request $request)
     {
         $waterSources = $this->communityUserService
             ->getRequestFormWaterSources();
 
-        return view('user.request-access', compact('waterSources'));
+        $selectedSourceId = $request->query('source');
+
+        return view('user.request-access', compact(
+            'waterSources',
+            'selectedSourceId'
+        ));
     }
 
-    /**
-     * Display Water Sources
-     */
+    // WATER SOURCES PAGE
     public function waterSources()
     {
         $waterSources = $this->communityUserService
@@ -52,9 +52,7 @@ class CommunityUserController extends Controller
         return view('user.water-sources', compact('waterSources'));
     }
 
-    /**
-     * Store Water Access Request
-     */
+    // SAVE WATER ACCESS REQUEST
     public function storeWaterAccess(Request $request)
     {
         $validated = $request->validate([
@@ -96,9 +94,7 @@ class CommunityUserController extends Controller
             ->with('request_code', $newRequest->request_code);
     }
 
-    /**
-     * Display Own Requests Only
-     */
+    // MY REQUESTS
     public function myRequests()
     {
         $requests = $this->communityUserService
@@ -107,9 +103,7 @@ class CommunityUserController extends Controller
         return view('user.my-requests', compact('requests'));
     }
 
-    /**
-     * Display Own Schedules Only
-     */
+    // MY SCHEDULE
     public function mySchedule()
     {
         $requests = $this->communityUserService
@@ -118,9 +112,7 @@ class CommunityUserController extends Controller
         return view('user.my-schedule', compact('requests'));
     }
 
-    /**
-     * Display Own Access History Only
-     */
+    // ACCESS HISTORY
     public function accessHistory()
     {
         $requests = $this->communityUserService
