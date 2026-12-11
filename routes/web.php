@@ -7,6 +7,7 @@ use App\Http\Controllers\LoginController;
 use App\Http\Controllers\RegisterController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\CommunityUserController;
+use App\Http\Controllers\ExternalProductController;
 
 Route::get('/', function () {
     if (Auth::check()) {
@@ -141,4 +142,9 @@ Route::middleware('auth')->group(function () {
                 ->name('access-history');
         });
 
+        
 });
+Route::get(
+    '/integration/products',
+    [ExternalProductController::class, 'index']
+);

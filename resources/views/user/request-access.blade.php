@@ -259,7 +259,7 @@
                                 <option value="{{ $source->id }}"
     {{ (string) old('water_source_id', $selectedSourceId ?? '') === (string) $source->id ? 'selected' : '' }}>
     {{ $source->name }}
-</option>
+</option>git status
                             @endforeach
 
                         </select>

@@ -34,5 +34,10 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
-
+    'dummyjson' => [
+    'base_url' => env('DUMMYJSON_BASE_URL', 'https://dummyjson.com'),
+],
+'partner' => [
+    'webhook_secret' => env('PARTNER_WEBHOOK_SECRET'),
+],
 ];
